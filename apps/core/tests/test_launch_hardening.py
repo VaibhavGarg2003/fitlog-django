@@ -99,8 +99,17 @@ def test_issuer_setting_follows_supabase_url():
 
 
 @pytest.mark.django_db
-def test_maintenance_mode_refuses_writes_but_not_reads(settings):
+def test_maintenance_mode_refuses_everything_but_health(settings):
+    from apps.sharing.models import ShareLink
+
     settings.MAINTENANCE_MODE = True
     client = APIClient()
     assert client.post("/api/share-links/", {}, format="json").status_code == 503
+    # Reads too: opening a shared plan would count a view (a write).
+    link = ShareLink.objects.create(
+        owner_user_id="o", kind=ShareLink.Kind.WORKOUT_TEMPLATE, title="t", payload={}
+    )
+    assert client.get(f"/api/share-links/{link.slug}").status_code == 503
+    link.refresh_from_db()
+    assert link.view_count == 0
     assert client.get("/api/healthz").status_code == 200

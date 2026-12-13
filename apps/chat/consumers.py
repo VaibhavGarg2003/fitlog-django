@@ -54,7 +54,8 @@ class InboxConsumer(AsyncWebsocketConsumer):
         self.timers: list[asyncio.Task] = []
         self.frames: list[float] = []
 
-        if not settings.CHAT_LIVE_ENABLED:
+        # Admission consumes a ticket (a database write): none during a restore.
+        if not settings.CHAT_LIVE_ENABLED or settings.MAINTENANCE_MODE:
             await self.close(code=CLOSE_UNAVAILABLE)
             return
         if not get_registry().try_open():
