@@ -57,6 +57,8 @@ MIDDLEWARE = [
     # CORS must sit high — above CommonMiddleware — so it can answer the
     # browser's preflight OPTIONS before anything else runs.
     "corsheaders.middleware.CorsMiddleware",
+    # Refuses writes while MAINTENANCE_MODE is on (database restores).
+    "apps.core.maintenance.MaintenanceModeMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -137,11 +139,29 @@ REST_FRAMEWORK = {
 # a stray "\n" makes the JWKS host malformed ("...supabase.co\n"), urllib
 # rejects the fetch with InvalidURL, and — since that is NOT a jwt.PyJWTError —
 # it escapes the auth handler and 500s every authenticated call. (D5 prod bug.)
-SUPABASE_URL = env("SUPABASE_URL", default="").strip()
+# rstrip("/"): a trailing slash pasted with the URL would otherwise produce
+# "…supabase.co//auth/v1" — a JWKS path and token issuer that never match.
+SUPABASE_URL = env("SUPABASE_URL", default="").strip().rstrip("/")
 SUPABASE_JWKS_URL = (
     f"{SUPABASE_URL}/auth/v1/.well-known/jwks.json" if SUPABASE_URL else ""
 )
 SUPABASE_JWT_AUDIENCE = "authenticated"
+# Every Supabase access token names its issuer. Checking it (on top of the
+# project's own signing keys) means a token minted for any other purpose or
+# project is refused even if a key were ever shared. Empty = not checked
+# (tests and local runs without SUPABASE_URL).
+SUPABASE_JWT_ISSUER = f"{SUPABASE_URL}/auth/v1" if SUPABASE_URL else ""
+
+# ── Maintenance mode ────────────────────────────────────────────
+# true = every write answers 503 (apps.core.maintenance). For restores.
+MAINTENANCE_MODE = env.bool("MAINTENANCE_MODE", default=False)
+
+# ── Django admin ────────────────────────────────────────────────
+# OFF unless explicitly enabled. When on, it is reachable from the public
+# internet, so its login is rate-limited per IP (apps.core.admin_throttle).
+DJANGO_ADMIN_ENABLED = env.bool("DJANGO_ADMIN_ENABLED", default=False)
+ADMIN_LOGIN_ATTEMPTS_PER_WINDOW = 10
+ADMIN_LOGIN_WINDOW_SECONDS = 15 * 60
 
 # ── CORS ────────────────────────────────────────────────────────
 # The Next.js app (a DIFFERENT origin) calls the share-links API from the
@@ -164,9 +184,7 @@ CHAT_WS_TICKET_KID = env("CHAT_WS_TICKET_KID", default="1").strip()
 CHAT_WS_TICKET_PREVIOUS_SECRET = env(
     "CHAT_WS_TICKET_PREVIOUS_SECRET", default=""
 ).strip()
-CHAT_WS_TICKET_PREVIOUS_KID = env(
-    "CHAT_WS_TICKET_PREVIOUS_KID", default="0"
-).strip()
+CHAT_WS_TICKET_PREVIOUS_KID = env("CHAT_WS_TICKET_PREVIOUS_KID", default="0").strip()
 CHAT_RELAY_SECRET = env("CHAT_RELAY_SECRET", default="").strip()
 CHAT_WS_AUDIENCE = env("CHAT_WS_AUDIENCE", default="fitlog-chat-ws").strip()
 CHAT_WS_ISSUER = "fitlog-web"
@@ -245,3 +263,13 @@ LOGGING = {
         },
     },
 }
+
+# ── Error monitoring (Sentry) ───────────────────────────────────
+# On when SENTRY_DSN is set (Render env). See apps.core.sentry_setup for
+# exactly what a report may contain (errors only; no bodies, headers,
+# cookies, query strings, user identity or local variables).
+SENTRY_DSN = env("SENTRY_DSN", default="").strip()
+if SENTRY_DSN:
+    from apps.core.sentry_setup import init_sentry
+
+    init_sentry(SENTRY_DSN, env("SENTRY_ENVIRONMENT", default="production"))

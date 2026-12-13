@@ -16,7 +16,7 @@ Design rules carried over from the FitLog codebase:
 
 import uuid
 
-from django.db import IntegrityError
+from django.db import IntegrityError, connection, transaction
 from django.db.models import F
 from django.utils import timezone
 from rest_framework import status
@@ -30,9 +30,13 @@ from .serializers import CreateShareLinkSerializer
 
 # The Prisma WorkoutSplit enum values — a copied template's split is only
 # written back if it's one of these (guards the Postgres enum column).
-VALID_SPLIT_TYPES = frozenset(
-    {"PPL", "UPPER_LOWER", "BRO", "FULL_BODY", "CUSTOM"}
-)
+VALID_SPLIT_TYPES = frozenset({"PPL", "UPPER_LOWER", "BRO", "FULL_BODY", "CUSTOM"})
+
+
+# Most templates one account may keep — the same cap the Next.js app enforces
+# (lib/repositories/write-budget.ts, TOTAL_LIMITS.templates). Copying a plan
+# must not be a way around it.
+MAX_TEMPLATES_PER_USER = 100
 
 
 # share_links.owner_first_name is VARCHAR(40); Prisma's users.name is
@@ -126,8 +130,6 @@ class ShareLinkListCreateView(APIView):
         # unlikely, but if one ever happens the unique index would 500 the
         # user. Retry with a fresh slug a few times instead. `generate_slug`
         # runs again per attempt because it's the field default.
-        from django.db import transaction
-
         for attempt in range(5):
             try:
                 with transaction.atomic():
@@ -217,6 +219,12 @@ class ShareLinkCopyView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        # IDEMPOTENT: copying the same link again (a double tap, a retry after
+        # a lost response) returns the copy the user already has.
+        existing = _existing_copy(request.user.id, link.slug)
+        if existing is not None:
+            return _copied(existing, already=True)
+
         # Preserve the snapshot's split type, but only if it's a currently
         # valid WorkoutSplit — never write an unknown string into the
         # Postgres enum column (PgEnumField adds the required ::cast).
@@ -225,24 +233,75 @@ class ShareLinkCopyView(APIView):
 
         now = timezone.now()
         try:
-            template = WorkoutTemplate.objects.create(
-                id=str(uuid.uuid4()),
-                user_id=request.user.id,
-                name=link.title[:100],
-                split_type=split_type,
-                exercises=link.payload.get("exercises", []),
-                created_at=now,
-                updated_at=now,
-            )
+            with transaction.atomic():
+                # Count and insert under the SAME per-account lock the Next.js
+                # app takes for templates, so the cap holds across services.
+                _lock_template_budget(request.user.id)
+                if (
+                    WorkoutTemplate.objects.filter(user_id=request.user.id).count()
+                    >= MAX_TEMPLATES_PER_USER
+                ):
+                    return Response(
+                        {
+                            "error": f"You have {MAX_TEMPLATES_PER_USER} templates, "
+                            "the most FitLog keeps. Delete one to copy this plan."
+                        },
+                        status=status.HTTP_429_TOO_MANY_REQUESTS,
+                    )
+                template = WorkoutTemplate.objects.create(
+                    id=str(uuid.uuid4()),
+                    user_id=request.user.id,
+                    name=link.title[:100],
+                    split_type=split_type,
+                    exercises=link.payload.get("exercises", []),
+                    source_share_slug=link.slug,
+                    created_at=now,
+                    updated_at=now,
+                )
         except IntegrityError:
-            # FK to users failed → JWT is valid but the user has no FitLog
-            # row yet (never onboarded).
+            # Two copies of the same request raced: the unique
+            # (user_id, source_share_slug) index let only one in.
+            existing = _existing_copy(request.user.id, link.slug)
+            if existing is not None:
+                return _copied(existing, already=True)
+            # Otherwise the FK to users failed → JWT is valid but the user has
+            # no FitLog row yet (never onboarded).
             return Response(
                 {"error": "Complete onboarding in FitLog before copying plans."},
                 status=status.HTTP_409_CONFLICT,
             )
 
-        return Response(
-            {"copied": True, "templateId": template.id, "name": template.name},
-            status=status.HTTP_201_CREATED,
+        return _copied(template, already=False)
+
+
+def _lock_template_budget(user_id: str) -> None:
+    """
+    Per-account transaction lock, identical to lockWriteBudget(tx, userId,
+    "templates") in the Next.js app (lib/repositories/write-budget.ts).
+    Postgres only; the SQLite unit-test database has no advisory locks.
+    """
+    if connection.vendor != "postgresql":
+        return
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+            [f"fitlog:write-budget:templates:{user_id}"],
         )
+
+
+def _existing_copy(user_id: str, slug: str):
+    return WorkoutTemplate.objects.filter(
+        user_id=user_id, source_share_slug=slug
+    ).first()
+
+
+def _copied(template, *, already: bool) -> Response:
+    return Response(
+        {
+            "copied": True,
+            "alreadyCopied": already,
+            "templateId": template.id,
+            "name": template.name,
+        },
+        status=status.HTTP_200_OK if already else status.HTTP_201_CREATED,
+    )

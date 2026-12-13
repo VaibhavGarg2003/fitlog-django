@@ -64,3 +64,12 @@ services:
         sync: false
       - key: CHAT_WS_ALLOWED_ORIGINS # browser origins allowed to open the socket
         sync: false
+      # ── Error monitoring — on when set (Sentry → project → Client Keys) ──
+      - key: SENTRY_DSN
+        sync: false
+      # ── Django admin — OFF unless set to "true" (public password form) ──
+      - key: DJANGO_ADMIN_ENABLED
+        sync: false
+      # ── Maintenance — "true" refuses every write (database restores) ──
+      - key: MAINTENANCE_MODE
+        sync: false

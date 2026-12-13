@@ -23,8 +23,12 @@ CREATE TABLE workout_templates (
     split_type "WorkoutSplit",
     exercises  JSONB NOT NULL,
     created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP(3) NOT NULL
+    updated_at TIMESTAMP(3) NOT NULL,
+    source_share_slug VARCHAR(32)
 );
+-- Prisma migration 20261213040000_template_source_share
+CREATE UNIQUE INDEX workout_templates_user_id_source_share_slug_key
+    ON workout_templates (user_id, source_share_slug);
 
 CREATE TABLE foods (
     id                    TEXT PRIMARY KEY,

@@ -60,6 +60,11 @@ python manage.py createsuperuser --noinput
 ```
 Change the password after first login at `/admin`.
 
+**The admin is OFF in production by default** (it is a public password
+form). To use it, set `DJANGO_ADMIN_ENABLED=true` on Render, redeploy, do the
+work, then remove the variable again. While on, its login allows 10 attempts
+per IP per 15 minutes.
+
 ## Render dashboard: env vars to set (sync:false in render.yaml)
 
 | Key | Value |
@@ -102,7 +107,7 @@ Do these **in order**, rehearsing each on dev first:
    Then change Render's `DATABASE_URL` to the **session pooler** with that role:
    `postgresql://fitlog_django.<ref>:<pw>@<pooler-host>:5432/postgres`.
    Deploy and check share links still work (create / open / copy) and that
-   `/admin` loads. Migrations keep running by hand **as postgres** (above).
+   `/api/chat/healthz` still says `"live": true`. Migrations keep running by hand **as postgres** (above).
 
 2. **Secrets** — the same two values on Render AND Vercel (≥32 chars, different):
    `CHAT_WS_TICKET_SECRET`, `CHAT_RELAY_SECRET`. On Render also set

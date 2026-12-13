@@ -12,6 +12,9 @@ SECRET_KEY = SECRET_KEY or "dev-only-insecure-key-do-not-deploy"  # noqa: F405
 
 ALLOWED_HOSTS = ["localhost", "127.0.0.1"]
 
+# The admin is handy locally (food data); production keeps it off by default.
+DJANGO_ADMIN_ENABLED = True  # noqa: F405
+
 # Local Next.js dev server may call the API cross-origin.
 CORS_ALLOWED_ORIGINS = [  # noqa: F405
     "http://localhost:3000",
