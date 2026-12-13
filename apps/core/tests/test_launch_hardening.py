@@ -113,3 +113,18 @@ def test_maintenance_mode_refuses_everything_but_health(settings):
     link.refresh_from_db()
     assert link.view_count == 0
     assert client.get("/api/healthz").status_code == 200
+
+
+def test_supabase_url_tolerates_whitespace_and_trailing_slash(monkeypatch):
+    import importlib
+
+    import config.settings.base as base
+
+    monkeypatch.setenv("SUPABASE_URL", " https://example.supabase.co/ \n")
+    reloaded = importlib.reload(base)
+    try:
+        assert reloaded.SUPABASE_URL == "https://example.supabase.co"
+        assert reloaded.SUPABASE_JWT_ISSUER == "https://example.supabase.co/auth/v1"
+    finally:
+        monkeypatch.delenv("SUPABASE_URL")
+        importlib.reload(base)

@@ -139,7 +139,9 @@ REST_FRAMEWORK = {
 # a stray "\n" makes the JWKS host malformed ("...supabase.co\n"), urllib
 # rejects the fetch with InvalidURL, and — since that is NOT a jwt.PyJWTError —
 # it escapes the auth handler and 500s every authenticated call. (D5 prod bug.)
-SUPABASE_URL = env("SUPABASE_URL", default="").strip()
+# rstrip("/"): a trailing slash pasted with the URL would otherwise produce
+# "…supabase.co//auth/v1" — a JWKS path and token issuer that never match.
+SUPABASE_URL = env("SUPABASE_URL", default="").strip().rstrip("/")
 SUPABASE_JWKS_URL = (
     f"{SUPABASE_URL}/auth/v1/.well-known/jwks.json" if SUPABASE_URL else ""
 )
