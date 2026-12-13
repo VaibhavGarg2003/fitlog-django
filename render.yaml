@@ -70,3 +70,6 @@ services:
       # ── Django admin — OFF unless set to "true" (public password form) ──
       - key: DJANGO_ADMIN_ENABLED
         sync: false
+      # ── Maintenance — "true" refuses every write (database restores) ──
+      - key: MAINTENANCE_MODE
+        sync: false

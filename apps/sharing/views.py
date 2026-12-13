@@ -16,7 +16,7 @@ Design rules carried over from the FitLog codebase:
 
 import uuid
 
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
 from django.db.models import F
 from django.utils import timezone
 from rest_framework import status
@@ -225,18 +225,6 @@ class ShareLinkCopyView(APIView):
         if existing is not None:
             return _copied(existing, already=True)
 
-        if (
-            WorkoutTemplate.objects.filter(user_id=request.user.id).count()
-            >= MAX_TEMPLATES_PER_USER
-        ):
-            return Response(
-                {
-                    "error": f"You have {MAX_TEMPLATES_PER_USER} templates, the most "
-                    "FitLog keeps. Delete one to copy this plan."
-                },
-                status=status.HTTP_429_TOO_MANY_REQUESTS,
-            )
-
         # Preserve the snapshot's split type, but only if it's a currently
         # valid WorkoutSplit — never write an unknown string into the
         # Postgres enum column (PgEnumField adds the required ::cast).
@@ -246,6 +234,20 @@ class ShareLinkCopyView(APIView):
         now = timezone.now()
         try:
             with transaction.atomic():
+                # Count and insert under the SAME per-account lock the Next.js
+                # app takes for templates, so the cap holds across services.
+                _lock_template_budget(request.user.id)
+                if (
+                    WorkoutTemplate.objects.filter(user_id=request.user.id).count()
+                    >= MAX_TEMPLATES_PER_USER
+                ):
+                    return Response(
+                        {
+                            "error": f"You have {MAX_TEMPLATES_PER_USER} templates, "
+                            "the most FitLog keeps. Delete one to copy this plan."
+                        },
+                        status=status.HTTP_429_TOO_MANY_REQUESTS,
+                    )
                 template = WorkoutTemplate.objects.create(
                     id=str(uuid.uuid4()),
                     user_id=request.user.id,
@@ -270,6 +272,21 @@ class ShareLinkCopyView(APIView):
             )
 
         return _copied(template, already=False)
+
+
+def _lock_template_budget(user_id: str) -> None:
+    """
+    Per-account transaction lock, identical to lockWriteBudget(tx, userId,
+    "templates") in the Next.js app (lib/repositories/write-budget.ts).
+    Postgres only; the SQLite unit-test database has no advisory locks.
+    """
+    if connection.vendor != "postgresql":
+        return
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+            [f"fitlog:write-budget:templates:{user_id}"],
+        )
 
 
 def _existing_copy(user_id: str, slug: str):

@@ -21,7 +21,9 @@ channels==4.3.2
 uvicorn==0.56.0
 websockets==17.4
 # Error monitoring (on only when SENTRY_DSN is set; see config/settings/base.py)
-sentry-sdk==3.1.0
+# 2.x on purpose: 3.x replaced the privacy options used below
+# (send_default_pii, include_local_variables) and rejects them at startup.
+sentry-sdk==2.78.0
 
 # ── Transitive (pinned so a deploy installs exactly what CI tested) ──
 asgiref==3.13.0

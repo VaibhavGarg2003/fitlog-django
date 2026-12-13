@@ -57,6 +57,8 @@ MIDDLEWARE = [
     # CORS must sit high — above CommonMiddleware — so it can answer the
     # browser's preflight OPTIONS before anything else runs.
     "corsheaders.middleware.CorsMiddleware",
+    # Refuses writes while MAINTENANCE_MODE is on (database restores).
+    "apps.core.maintenance.MaintenanceModeMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -147,6 +149,10 @@ SUPABASE_JWT_AUDIENCE = "authenticated"
 # project is refused even if a key were ever shared. Empty = not checked
 # (tests and local runs without SUPABASE_URL).
 SUPABASE_JWT_ISSUER = f"{SUPABASE_URL}/auth/v1" if SUPABASE_URL else ""
+
+# ── Maintenance mode ────────────────────────────────────────────
+# true = every write answers 503 (apps.core.maintenance). For restores.
+MAINTENANCE_MODE = env.bool("MAINTENANCE_MODE", default=False)
 
 # ── Django admin ────────────────────────────────────────────────
 # OFF unless explicitly enabled. When on, it is reachable from the public
@@ -257,21 +263,11 @@ LOGGING = {
 }
 
 # ── Error monitoring (Sentry) ───────────────────────────────────
-# On when SENTRY_DSN is set (Render env). What a report may contain is
-# limited by apps.core.sentry_scrub: no request bodies, headers, cookies,
-# query strings or user identity — only the error, stack and route.
+# On when SENTRY_DSN is set (Render env). See apps.core.sentry_setup for
+# exactly what a report may contain (errors only; no bodies, headers,
+# cookies, query strings, user identity or local variables).
 SENTRY_DSN = env("SENTRY_DSN", default="").strip()
 if SENTRY_DSN:
-    import sentry_sdk
-    from sentry_sdk.integrations.django import DjangoIntegration
+    from apps.core.sentry_setup import init_sentry
 
-    from apps.core.sentry_scrub import scrub_event
-
-    sentry_sdk.init(
-        dsn=SENTRY_DSN,
-        integrations=[DjangoIntegration()],
-        send_default_pii=False,
-        traces_sample_rate=0.0,
-        before_send=scrub_event,
-        environment=env("SENTRY_ENVIRONMENT", default="production"),
-    )
+    init_sentry(SENTRY_DSN, env("SENTRY_ENVIRONMENT", default="production"))

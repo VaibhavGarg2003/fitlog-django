@@ -96,3 +96,11 @@ def test_issuer_setting_follows_supabase_url():
         assert live.SUPABASE_JWT_ISSUER == f"{live.SUPABASE_URL}/auth/v1"
     else:
         assert live.SUPABASE_JWT_ISSUER == ""
+
+
+@pytest.mark.django_db
+def test_maintenance_mode_refuses_writes_but_not_reads(settings):
+    settings.MAINTENANCE_MODE = True
+    client = APIClient()
+    assert client.post("/api/share-links/", {}, format="json").status_code == 503
+    assert client.get("/api/healthz").status_code == 200
