@@ -3,6 +3,8 @@
 # rather than shipping a half-built service.
 set -o errexit
 
+# Current pip first: older pip releases carry their own security advisories.
+python -m pip install --upgrade pip
 pip install -r requirements.txt
 
 # Collect static files for whitenoise (the Django Admin's CSS/JS).

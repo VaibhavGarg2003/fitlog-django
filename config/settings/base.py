@@ -142,6 +142,18 @@ SUPABASE_JWKS_URL = (
     f"{SUPABASE_URL}/auth/v1/.well-known/jwks.json" if SUPABASE_URL else ""
 )
 SUPABASE_JWT_AUDIENCE = "authenticated"
+# Every Supabase access token names its issuer. Checking it (on top of the
+# project's own signing keys) means a token minted for any other purpose or
+# project is refused even if a key were ever shared. Empty = not checked
+# (tests and local runs without SUPABASE_URL).
+SUPABASE_JWT_ISSUER = f"{SUPABASE_URL}/auth/v1" if SUPABASE_URL else ""
+
+# ── Django admin ────────────────────────────────────────────────
+# OFF unless explicitly enabled. When on, it is reachable from the public
+# internet, so its login is rate-limited per IP (apps.core.admin_throttle).
+DJANGO_ADMIN_ENABLED = env.bool("DJANGO_ADMIN_ENABLED", default=False)
+ADMIN_LOGIN_ATTEMPTS_PER_WINDOW = 10
+ADMIN_LOGIN_WINDOW_SECONDS = 15 * 60
 
 # ── CORS ────────────────────────────────────────────────────────
 # The Next.js app (a DIFFERENT origin) calls the share-links API from the
@@ -164,9 +176,7 @@ CHAT_WS_TICKET_KID = env("CHAT_WS_TICKET_KID", default="1").strip()
 CHAT_WS_TICKET_PREVIOUS_SECRET = env(
     "CHAT_WS_TICKET_PREVIOUS_SECRET", default=""
 ).strip()
-CHAT_WS_TICKET_PREVIOUS_KID = env(
-    "CHAT_WS_TICKET_PREVIOUS_KID", default="0"
-).strip()
+CHAT_WS_TICKET_PREVIOUS_KID = env("CHAT_WS_TICKET_PREVIOUS_KID", default="0").strip()
 CHAT_RELAY_SECRET = env("CHAT_RELAY_SECRET", default="").strip()
 CHAT_WS_AUDIENCE = env("CHAT_WS_AUDIENCE", default="fitlog-chat-ws").strip()
 CHAT_WS_ISSUER = "fitlog-web"
@@ -245,3 +255,23 @@ LOGGING = {
         },
     },
 }
+
+# ── Error monitoring (Sentry) ───────────────────────────────────
+# On when SENTRY_DSN is set (Render env). What a report may contain is
+# limited by apps.core.sentry_scrub: no request bodies, headers, cookies,
+# query strings or user identity — only the error, stack and route.
+SENTRY_DSN = env("SENTRY_DSN", default="").strip()
+if SENTRY_DSN:
+    import sentry_sdk
+    from sentry_sdk.integrations.django import DjangoIntegration
+
+    from apps.core.sentry_scrub import scrub_event
+
+    sentry_sdk.init(
+        dsn=SENTRY_DSN,
+        integrations=[DjangoIntegration()],
+        send_default_pii=False,
+        traces_sample_rate=0.0,
+        before_send=scrub_event,
+        environment=env("SENTRY_ENVIRONMENT", default="production"),
+    )

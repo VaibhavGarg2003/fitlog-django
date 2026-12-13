@@ -109,10 +109,22 @@ class WorkoutTemplate(models.Model):
     exercises = models.JSONField()
     created_at = models.DateTimeField()
     updated_at = models.DateTimeField()
+    # The shared link this template was copied from (NULL for the user's own
+    # templates). Unique per user in Postgres (Prisma migration
+    # 20261213040000), so copying the same plan twice keeps one copy.
+    source_share_slug = models.CharField(max_length=32, null=True, blank=True)  # noqa: DJ001
 
     class Meta:
         managed = False
         db_table = "workout_templates"
+        # Mirrors the Prisma unique index (Postgres owns it in production;
+        # declaring it here makes the SQLite test tables enforce it too).
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user_id", "source_share_slug"],
+                name="workout_templates_user_id_source_share_slug_key",
+            )
+        ]
 
     def __str__(self):
         return self.name

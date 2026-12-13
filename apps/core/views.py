@@ -5,7 +5,9 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 
-@api_view(["GET"])
+# HEAD too: uptime monitors (e.g. UptimeRobot) check with HEAD first, and a
+# 405 there reads as "down" or forces a slower GET retry.
+@api_view(["GET", "HEAD"])
 @permission_classes([AllowAny])
 def healthz(request):
     """

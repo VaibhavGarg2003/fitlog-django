@@ -91,12 +91,14 @@ class SupabaseJWTAuthentication(authentication.BaseAuthentication):
 
         try:
             signing_key = self._get_signing_key(token)
+            issuer = settings.SUPABASE_JWT_ISSUER or None
             claims = jwt.decode(
                 token,
                 signing_key,
                 algorithms=["ES256", "RS256"],
                 audience=settings.SUPABASE_JWT_AUDIENCE,
-                options={"require": ["exp", "sub"]},
+                issuer=issuer,
+                options={"require": ["exp", "sub", *(["iss"] if issuer else [])]},
             )
         except jwt.ExpiredSignatureError as exc:
             raise exceptions.AuthenticationFailed("Token has expired.") from exc
